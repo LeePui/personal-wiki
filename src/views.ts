@@ -88,6 +88,7 @@ export function suggest(wiki: Wiki, source: string) {
 }
 
 export function show(state: State, id: string) {
+  id = state.redirects?.[id] ?? id;
   const node = state.nodes.find((item) => item.id === id);
   check(node, "节点不存在");
   return {
@@ -185,6 +186,8 @@ export function exportVault(wiki: Wiki, dest: string) {
   const cite = (ev: Evidence) =>
     "[[" + ev.source + "|原文 L" + ev.line + "]] 「" + safe(ev.quote) + "」";
   const pages = new Map<string, string>();
+  for (const [old, target] of Object.entries(state.redirects ?? {}))
+    pages.set(old, "已合并至 " + ref(target));
   const directory = state.nodes
     .map((node) =>
       trail(state, node.id)

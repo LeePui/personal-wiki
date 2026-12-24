@@ -93,6 +93,16 @@ export const planSchema = z.strictObject({
     .default([]),
   claims: z.array(claim).default([]),
   links: z.array(edge).default([]),
+  merges: z.array(z.strictObject({ from: id, to: id })).optional(),
+  splits: z
+    .array(
+      z.strictObject({
+        from: id,
+        to: id,
+        claims: z.array(z.int().nonnegative()).min(1),
+      }),
+    )
+    .optional(),
   edits: z
     .array(
       z.strictObject({
@@ -112,6 +122,7 @@ export type State = {
   nodes: Entry[];
   claims: Plan["claims"];
   links: Plan["links"];
+  redirects?: Record<string, string>;
 };
 export const norm = (value: string) =>
   value.normalize("NFKC").toLowerCase().trim();
@@ -169,8 +180,50 @@ export function change(
     verify(move.evidence);
     node.parent = move.to;
   }
+  for (const split of plan.splits ?? []) {
+    check(
+      split.from !== split.to &&
+        !find(split.from).locked &&
+        !find(split.from).decision,
+      "无法拆分",
+    );
+    find(split.to);
+    for (const index of split.claims) {
+      const item = state.claims[index];
+      check(item?.node === split.from, "主张归属错误");
+      item.node = split.to;
+    }
+  }
+  for (const merge of plan.merges ?? []) {
+    const old = find(merge.from),
+      target = find(merge.to);
+    check(
+      old !== target &&
+        !old.locked &&
+        !old.decision &&
+        !target.decision &&
+        old.kind === target.kind,
+      "仅可合并同类型非决策节点",
+    );
+    target.aliases.push(old.title, ...old.aliases);
+    state.nodes = state.nodes.filter((item) => item !== old);
+    for (const child of state.nodes)
+      if (child.parent === old.id) child.parent = target.id;
+    for (const claim of state.claims)
+      if (claim.node === old.id) claim.node = target.id;
+    for (const link of state.links) {
+      if (link.from === old.id) link.from = target.id;
+      if (link.to === old.id) link.to = target.id;
+    }
+    state.links = state.links.filter((item) => item.from !== item.to);
+    const redirects = (state.redirects ??= {});
+    for (const key of Object.keys(redirects))
+      if (redirects[key] === old.id) redirects[key] = target.id;
+    redirects[old.id] = target.id;
+  }
   const names = new Map<string, string>();
   for (const node of state.nodes) {
+    check(!state.redirects?.[node.id], "旧 ID 已保留");
     trail(state, node.id);
     for (const label of [node.title, ...node.aliases]) {
       const key = norm(label);
@@ -181,13 +234,14 @@ export function change(
       names.set(key, node.id);
     }
   }
+  const existingClaims = new Set(
+    state.claims.map((item) => JSON.stringify(item)),
+  );
   for (const item of plan.claims) {
     find(item.node);
     verify(item.evidence);
-    check(
-      !state.claims.some((old) => JSON.stringify(old) === JSON.stringify(item)),
-      "重复主张",
-    );
+    check(!existingClaims.has(JSON.stringify(item)), "重复主张");
+    existingClaims.add(JSON.stringify(item));
     state.claims.push(item);
   }
   for (const link of plan.links) {

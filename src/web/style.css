@@ -1,0 +1,306 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 245px 1fr;
+  color: #242e34;
+  background: #fff;
+  font:
+    15px/1.7 system-ui,
+    sans-serif;
+  --accent: #186958;
+}
+aside {
+  background: #f5f7f6;
+  border-right: 1px solid #e5e9e7;
+  height: 100vh;
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 18px 8px;
+  overflow: auto;
+}
+h2 {
+  font-size: 19px;
+  letter-spacing: -0.5px;
+  margin: 0 0 20px;
+}
+.logo {
+  font-size: 26px;
+  color: var(--accent);
+}
+footer {
+  margin-top: auto;
+  color: var(--accent);
+  font-size: 12px;
+  padding: 25px 8px;
+}
+nav {
+  margin: 18px 0;
+  border-bottom: 1px solid #dde5e2;
+  padding-bottom: 18px;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  border: 1px solid #dce3e0;
+  border-radius: 8px;
+  background: white;
+  padding: 8px 13px;
+  max-width: 100%;
+}
+button {
+  cursor: pointer;
+  font-size: 14px;
+  text-align: left;
+}
+button:hover,
+button.active {
+  background: #e1ede7;
+  color: #145747;
+}
+nav button,
+#tree button {
+  display: block;
+  width: 100%;
+  border: none;
+  background: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+nav button {
+  padding: 9px 12px;
+  margin: 2px 0;
+}
+#tree button {
+  padding: 5px 8px;
+}
+#tree div {
+  margin-left: 10px;
+  padding-left: 5px;
+  border-left: 1px solid #dce3e0;
+}
+small {
+  font-size: 12px;
+  color: #687973;
+}
+aside small {
+  margin: 0 10px 10px;
+}
+main {
+  min-width: 0;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 5%;
+  border-bottom: 1px solid #e8ece9;
+  gap: 10px;
+}
+header input {
+  background: #f5f7f6;
+  border: 0;
+  width: min(480px, 60%);
+}
+.primary {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+}
+article {
+  margin: 46px auto;
+  padding: 0 6%;
+  max-width: 1160px;
+}
+h1 {
+  letter-spacing: -1px;
+  font-size: 30px;
+  margin: 6px 0 20px;
+}
+h3 {
+  margin: 30px 0 10px;
+  font-size: 17px;
+}
+p {
+  color: #5d6e68;
+}
+article,
+dialog {
+  overflow-wrap: anywhere;
+}
+button + button {
+  margin: 3px;
+}
+nav button + button,
+#tree button + button {
+  margin: 0;
+}
+.row {
+  display: block;
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid #e8ece9;
+  border-radius: 0;
+  padding: 14px 6px;
+  margin: 0 !important;
+}
+.row small {
+  display: block;
+}
+.empty {
+  background: #f3f8f5;
+  border-radius: 18px;
+  padding: 42px;
+  margin: 24px 0;
+}
+.empty svg {
+  height: 135px;
+  width: 240px;
+  max-width: 100%;
+}
+.tag {
+  display: inline-block;
+  color: #276752;
+  background: #e5f3ea;
+  padding: 2px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+dialog {
+  border: 0;
+  border-radius: 16px;
+  width: min(730px, 94vw);
+  padding: 28px;
+  box-shadow: 0 20px 80px #14262230;
+}
+dialog::backdrop {
+  background: #172e3655;
+}
+.close {
+  float: right;
+}
+textarea,
+dialog input,
+dialog select,
+article textarea,
+article input {
+  width: 100%;
+  display: block;
+  margin: 10px 0;
+}
+textarea {
+  min-height: 180px;
+}
+pre {
+  white-space: pre-wrap;
+  background: #f5f7f6;
+  padding: 16px;
+  border-radius: 10px;
+  max-height: 50vh;
+  overflow: auto;
+}
+output {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background: #253d37;
+  color: white;
+  padding: 14px 20px;
+  border-radius: 12px;
+  max-width: 85vw;
+  z-index: 10;
+}
+details {
+  margin: 14px 0;
+}
+summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.graph {
+  width: 100%;
+  background: #f6f9f8;
+  border-radius: 12px;
+}
+.graph g {
+  cursor: pointer;
+}
+.graph g:hover circle {
+  fill: #db9263;
+}
+.graph text {
+  font-size: 13px;
+  fill: #203c36;
+}
+.graph line {
+  stroke: #99b3af;
+  stroke-width: 1.5;
+}
+.graph .semantic {
+  stroke: #c77745;
+  stroke-dasharray: 6 3;
+}
+.citation {
+  color: #296a58;
+  border: 0;
+  padding: 0 5px;
+}
+#modal > p.error {
+  color: #a5321f;
+}
+@media (max-width: 740px) {
+  body {
+    display: block;
+  }
+  aside {
+    position: static;
+    height: auto;
+    padding: 12px;
+  }
+  aside h2 {
+    margin: 0;
+  }
+  nav {
+    display: flex;
+    overflow: auto;
+    margin: 8px 0;
+    padding: 0;
+  }
+  nav button {
+    width: auto;
+    flex-shrink: 0;
+  }
+  #tree,
+  aside small,
+  footer {
+    display: none;
+  }
+  article {
+    margin: 22px auto;
+  }
+  .empty {
+    padding: 20px;
+  }
+  header button {
+    white-space: nowrap;
+  }
+  header input {
+    min-width: 0;
+  }
+}
+dialog input[type="checkbox"] {
+  display: inline;
+  width: auto;
+  margin-right: 12px;
+}
+dialog label {
+  display: block;
+}

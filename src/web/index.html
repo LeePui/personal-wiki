@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Personal Wiki · 本地知识库</title
+  ><link rel="stylesheet" href="/style.css" />
+  <body>
+    <aside>
+      <h2><span class="logo">◈</span> Personal Wiki</h2>
+      <select id="space" aria-label="切换知识库"></select>
+      <nav></nav>
+      <small>目录</small>
+      <section id="tree"></section>
+      <footer>●　仅本机访问</footer>
+    </aside>
+    <main>
+      <header>
+        <input
+          id="search"
+          placeholder="搜索知识、原文或提问　 /"
+          aria-label="搜索"
+        /><button class="primary" id="import">＋ 导入 Obsidian</button
+        ><input hidden type="file" id="files" webkitdirectory multiple />
+      </header>
+      <article></article>
+    </main>
+    <dialog>
+      <form method="dialog"><button class="close">关闭 ×</button></form>
+      <section id="modal"></section>
+    </dialog>
+    <output hidden></output>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

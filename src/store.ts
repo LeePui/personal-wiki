@@ -97,6 +97,10 @@ export class Wiki {
       fatal: true,
       ignoreBOM: true,
     }).decode(readFileSync(file));
+    return this.capture(body, origin);
+  }
+  capture(body: string, origin: string) {
+    check(origin.trim(), "来源不能为空");
     check(body.trim() && !body.includes("\0"), "空文件或非文本");
     const id = "s-" + hash(body);
     return this.transaction(() => {
@@ -129,6 +133,17 @@ export class Wiki {
     const line = this.source(ev.source).body.split(/\r?\n/)[ev.line - 1];
     check(line?.includes(ev.quote), "引文与来源行不符");
   }
+  verifier() {
+    const cache = new Map<string, string[]>();
+    return (ev: Evidence) => {
+      if (!cache.has(ev.source))
+        cache.set(ev.source, this.source(ev.source).body.split(/\r?\n/));
+      check(
+        cache.get(ev.source)?.[ev.line - 1]?.includes(ev.quote),
+        "引文与来源行不符",
+      );
+    };
+  }
   preview(input: unknown) {
     const plan = planSchema.parse(input);
     const { base, state } = this.current();
@@ -136,7 +151,7 @@ export class Wiki {
       plan.workspace === this.workspace && base === plan.base,
       "工作区不符或提案过期",
     );
-    const result = change(state, plan, (ev) => this.verify(ev));
+    const result = change(state, plan, this.verifier());
     const value = JSON.stringify(plan);
     const token = hash(value);
     this.db
@@ -181,7 +196,7 @@ export class Wiki {
         base === plan.base && this.workspace === plan.workspace,
         "提案已过期",
       );
-      const result = change(state, plan, (ev) => this.verify(ev));
+      const result = change(state, plan, this.verifier());
       return this.save(base, { plan, paths: result.paths }, result.state);
     });
   }
