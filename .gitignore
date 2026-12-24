@@ -1,0 +1,16 @@
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/src/
+!/test/
+!/examples/
+!/AGENT.md
+*.sqlite*
+*.db*
+.env*
+.DS_Store
+node_modules/
