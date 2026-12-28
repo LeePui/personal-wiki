@@ -5,11 +5,14 @@ import { z } from "zod";
 import { Wiki } from "./store.ts";
 import { hash, check } from "./model.ts";
 import { ask } from "./agent.ts";
-import { inspect, rank, intelligence } from "./engine.ts";
+import { inspect, rank } from "./engine.ts";
+import { localPlan } from "./local.ts";
+import { answer, planSources, provider, type Model } from "./planner.ts";
 import { review, suggest } from "./views.ts";
-import { vaultPlan } from "./vault.ts";
+import { vaultPlan, collect, queue } from "./vault.ts";
 
-export function server(root: string) {
+export function server(root: string, model: Model = provider()) {
+  const active = new Map<string, string>();
   return createServer(async (req, res) => {
     res.setHeader(
       "Content-Security-Policy",
@@ -69,6 +72,10 @@ export function server(root: string) {
         root,
         hash(z.string().trim().min(1).max(200).parse(space)),
       );
+      if (action === "progress") {
+        send({ stage: active.get(dir) ?? "" });
+        return;
+      }
       wiki = new Wiki(dir, !existsSync(join(dir, "wiki.sqlite")));
       const { state, base, workspace } = wiki.current();
       switch (action) {
@@ -80,7 +87,12 @@ export function server(root: string) {
             base,
             history: wiki.history(),
             sources: wiki.sources(),
-            ai: process.env.WIKI_CODEX === "1",
+            ai: process.env.WIKI_OLLAMA
+              ? "Ollama"
+              : process.env.WIKI_CODEX !== "0"
+                ? "Codex"
+                : null,
+            queue: queue(wiki),
             ...report,
             reviews: report.reviews
               .filter((item) => item.status === "pending")
@@ -91,11 +103,16 @@ export function server(root: string) {
           });
           break;
         }
+        case "collect":
         case "import": {
           const notes = z
             .array(z.strictObject({ path: z.string(), body: z.string() }))
             .min(1)
             .parse(value);
+          if (action === "collect") {
+            send(collect(wiki, notes));
+            break;
+          }
           const { plan, warnings } = vaultPlan(wiki, notes);
           send(
             plan.nodes.length + plan.claims.length + plan.links.length
@@ -131,11 +148,60 @@ export function server(root: string) {
         case "inspect":
           send(inspect(state));
           break;
+        case "local":
+          send(localPlan(wiki, z.array(z.string()).min(1).max(6).parse(value)));
+          break;
+        case "grow":
         case "answer":
         case "extract":
-        case "organize":
-          send(await intelligence(wiki, action, value));
+        case "organize": {
+          check(
+            (process.env.WIKI_OLLAMA || process.env.WIKI_CODEX !== "0") &&
+              req.headers["x-wiki-ai"] === "confirmed",
+            "需要确认模型处理",
+          );
+          check(!active.has(dir), "当前库已有任务在运行");
+          const run: Model = async (input) => {
+            const stages: Record<string, string> = {
+              discover: "从原文提取概念与别名",
+              plan: input.retry
+                ? "修正未通过校验的提案"
+                : "对齐已有概念、比较证据和组织目录",
+              query: "分析问题和检索词",
+              answer: "核对原文并整理回答",
+            };
+            active.set(dir, stages[String(input.task)]);
+            return model(input);
+          };
+          active.set(dir, "准备资料");
+          try {
+            if (action === "answer")
+              send(
+                await answer(wiki, z.string().trim().min(1).parse(value), run),
+              );
+            else {
+              const ids =
+                action === "grow"
+                  ? z.array(z.string()).min(1).max(6).parse(value)
+                  : action === "extract"
+                    ? [z.string().parse(value)]
+                    : [];
+              const focus =
+                action === "organize" && value
+                  ? z.string().parse(value)
+                  : undefined;
+              if (focus)
+                check(
+                  state.nodes.some((node) => node.id === focus),
+                  "节点不存在",
+                );
+              send(await planSources(wiki, ids, run, focus));
+            }
+          } finally {
+            active.delete(dir);
+          }
           break;
+        }
         case "preview":
           send(wiki.preview(value));
           break;

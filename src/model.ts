@@ -61,6 +61,10 @@ const claim = z.strictObject({
     "pending",
   ]),
   evidence,
+  scope: text.optional(),
+  support: z.array(evidence).max(24).optional(),
+  compares: evidence.optional(),
+  revision: z.enum(["disputes", "replaces", "confirms"]).optional(),
   date: z.iso.date().optional(),
 });
 const edge = z.strictObject({
@@ -82,6 +86,7 @@ const edge = z.strictObject({
   evidence,
 });
 export const planSchema = z.strictObject({
+  batch: z.array(z.string()).optional(),
   workspace: z.uuid(),
   base: z.int().nonnegative(),
   reason: text,
@@ -119,6 +124,7 @@ export type Plan = z.infer<typeof planSchema>;
 export type Entry = z.infer<typeof entry>;
 export type Evidence = z.infer<typeof evidence>;
 export type State = {
+  processed?: string[];
   nodes: Entry[];
   claims: Plan["claims"];
   links: Plan["links"];
@@ -240,6 +246,28 @@ export function change(
   for (const item of plan.claims) {
     find(item.node);
     verify(item.evidence);
+    for (const source of item.support ?? []) verify(source);
+    check(!!item.compares === !!item.revision, "修订需标明对照证据和修订类型");
+    if (item.compares) {
+      const prior = item.compares;
+      verify(prior);
+      check(
+        before.claims.some(
+          (old) => old.node === item.node && sameEvidence(old.evidence, prior),
+        ) && !sameEvidence(item.evidence, prior),
+        "修订必须指向同一节点的既有主张",
+      );
+      if (item.revision === "replaces") {
+        check(
+          before.claims.filter(
+            (old) =>
+              old.node === item.node && sameEvidence(old.evidence, prior),
+          ).length === 1,
+          "该引文对应多条主张，请以冲突形式保留并人工核对",
+        );
+        check(!find(item.node).decision, "历史决策不可替换");
+      }
+    }
     check(!existingClaims.has(JSON.stringify(item)), "重复主张");
     existingClaims.add(JSON.stringify(item));
     state.claims.push(item);
@@ -275,6 +303,29 @@ export function change(
     return from === to ? [] : [{ id: node.id, from, to }];
   });
   check(JSON.stringify(before) !== JSON.stringify(state), "没有变更");
+  if (plan.batch?.length) {
+    const used = new Set(
+      [...plan.nodes, ...plan.claims, ...plan.moves, ...plan.links].map(
+        (item) => item.evidence.source,
+      ),
+    );
+    check(
+      plan.batch.every((id) => used.has(id)),
+      "未引用的原文不能标记为已整理",
+    );
+    state.processed = [
+      ...new Set([...(before.processed ?? []), ...plan.batch]),
+    ];
+  }
+  for (const merge of plan.merges ?? []) {
+    const target = state.redirects![merge.from];
+    if (before.nodes.some((item) => item.id === merge.from))
+      paths.push({
+        id: merge.from,
+        from: pathOf(before, merge.from),
+        to: pathOf(state, target),
+      });
+  }
   return {
     state,
     paths,
@@ -282,4 +333,20 @@ export function change(
       paths.some((path) => [link.from, link.to].includes(path.id)),
     ),
   };
+}
+export function sameEvidence(left: Evidence, right: Evidence) {
+  return (
+    left.source === right.source &&
+    left.line === right.line &&
+    left.quote === right.quote
+  );
+}
+export function replaced(state: State, claim: State["claims"][number]) {
+  return state.claims.some(
+    (other) =>
+      other.node === claim.node &&
+      other.revision === "replaces" &&
+      other.compares &&
+      sameEvidence(other.compares, claim.evidence),
+  );
 }

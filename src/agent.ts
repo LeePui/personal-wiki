@@ -2,20 +2,22 @@ import { z } from "zod";
 import { norm, pathOf, planSchema, check } from "./model.ts";
 import type { Wiki } from "./store.ts";
 import { search, show } from "./views.ts";
+import { neighborhood } from "./retrieve.ts";
 
 export function brief(wiki: Wiki, id: string) {
   const source = wiki.source(id);
   const { state, workspace, base } = wiki.current();
   const body = norm(source.body);
-  const catalog = state.nodes.map((node) => ({
-    id: node.id,
-    path: pathOf(state, node.id),
-    aliases: node.aliases,
-    kind: node.kind,
-  }));
-  const matches = state.nodes.filter((node) =>
-    [node.title, ...node.aliases].some((label) => body.includes(norm(label))),
-  );
+  const selected = new Set(neighborhood(state, [body.slice(0, 6000)]));
+  const catalog = state.nodes
+    .filter((node) => selected.has(node.id))
+    .map((node) => ({
+      id: node.id,
+      path: pathOf(state, node.id),
+      aliases: node.aliases,
+      kind: node.kind,
+    }));
+  const matches = state.nodes.filter((node) => selected.has(node.id));
   return {
     workspace,
     base,

@@ -1,6 +1,33 @@
 import { check, hash, norm, type Entry, type State } from "./model.ts";
 import type { Wiki } from "./store.ts";
 export type Note = { path: string; body: string };
+export function collect(wiki: Wiki, notes: Note[]) {
+  const sources = [];
+  for (const note of notes) {
+    check(
+      /\.md$/i.test(note.path) &&
+        !note.path.split("/").some((part) => !part || part.startsWith(".")),
+      "仅接受库内 Markdown",
+    );
+    sources.push(wiki.capture(note.body, note.path));
+  }
+  return {
+    added: sources.filter((item) => !item.duplicate).length,
+    ids: [...new Set(sources.map((item) => item.id))],
+  };
+}
+export function queue(wiki: Wiki) {
+  const { state } = wiki.current();
+  const processed = new Set(state.processed ?? []);
+  const latest = wiki.db
+    .prepare(
+      "SELECT source FROM locations AS current WHERE version=(SELECT max(version) FROM locations WHERE origin=current.origin) ORDER BY rowid",
+    )
+    .all();
+  return [...new Set(latest.map((row) => String(row.source)))].filter(
+    (id) => !processed.has(id),
+  );
+}
 export function vaultPlan(wiki: Wiki, notes: Note[]) {
   const { workspace, base, state } = wiki.current();
   const nodes: Entry[] = [],

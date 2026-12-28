@@ -5,11 +5,12 @@ import { planSchema, check } from "./model.ts";
 import { search, show, exportVault, suggest, review } from "./views.ts";
 import { ask, brief } from "./agent.ts";
 import { execFileSync } from "node:child_process";
+import { planSources, answer } from "./planner.ts";
 
 process.umask(0o077);
 const [dir, command, arg, extra, ...rest] = process.argv.slice(2);
 const usage =
-  "node src/cli.ts <workspace> init | ingest FILE [ORIGIN] | suggest SOURCE | search QUERY | ask QUESTION | brief SOURCE | propose SOURCE PROGRAM [ARG...] | show ID | context | schema | preview FILE | apply TOKEN | reject TOKEN REASON | history | restore REV BASE | review | export NEW_DIR";
+  "node src/cli.ts <workspace> init | ingest FILE [ORIGIN] | suggest SOURCE | search QUERY | ask QUESTION | brief SOURCE | grow SOURCE | answer QUESTION | propose SOURCE PROGRAM [ARG...] | show ID | context | schema | preview FILE | apply TOKEN | reject TOKEN REASON | history | restore REV BASE | review | export NEW_DIR";
 function run(wiki: Wiki) {
   check(
     command === "propose" ||
@@ -20,6 +21,13 @@ function run(wiki: Wiki) {
   if (!["init", "context", "schema", "review", "history"].includes(command))
     check(arg, usage);
   switch (command) {
+    case "grow":
+    case "answer":
+      check(
+        process.env.WIKI_OLLAMA || process.env.WIKI_CODEX !== "0",
+        "禁用了模型",
+      );
+      return command === "grow" ? planSources(wiki, [arg]) : answer(wiki, arg);
     case "init":
     case "context":
       return wiki.current();
@@ -87,7 +95,7 @@ try {
   else {
     const wiki = new Wiki(dir, command === "init");
     try {
-      console.log(JSON.stringify(run(wiki), null, 2));
+      console.log(JSON.stringify(await run(wiki), null, 2));
     } finally {
       wiki.db.close();
     }

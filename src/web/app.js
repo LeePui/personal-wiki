@@ -62,11 +62,14 @@ function popup(title, html) {
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
 }
-async function api(action, value) {
+async function api(action, value, confirmed = false) {
   const current = space;
   const response = await fetch("/api", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(confirmed ? { "X-Wiki-AI": "confirmed" } : {}),
+    },
     body: JSON.stringify({ space, action, value }),
   });
   const result = await response.json();
@@ -126,6 +129,108 @@ const options = (items) =>
         "</option>",
     )
     .join("");
+const sourceById = (id) => data.sources.find((item) => item.id === id);
+const revisionLabels = {
+  disputes: "与旧证据冲突",
+  replaces: "修订旧结论",
+  confirms: "补充验证",
+};
+const kindLabels = {
+  category: "分类",
+  topic: "知识点",
+  decision: "决策",
+  project: "项目",
+  requirement: "需求",
+  result: "验证结果",
+  reflection: "复盘",
+  excerpt: "摘录",
+  fact: "事实",
+  pending: "待核实",
+  conflict: "冲突",
+  inference: "推断",
+  judgment: "个人判断",
+};
+function claimCard(item) {
+  const past = data.state.claims.some(
+    (other) =>
+      other.node === item.node &&
+      other.revision === "replaces" &&
+      other.compares?.source === item.evidence.source &&
+      other.compares.line === item.evidence.line &&
+      other.compares.quote === item.evidence.quote,
+  );
+  return (
+    '<section class="claim"><small>' +
+    escape(
+      [
+        item.date,
+        past ? "已被替代" : kindLabels[item.kind],
+        item.scope,
+        revisionLabels[item.revision],
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    ) +
+    "</small><div>" +
+    escape(item.text) +
+    cite(item.evidence) +
+    (item.support ?? []).map(cite).join("") +
+    "</div>" +
+    (item.compares
+      ? "<blockquote>对照　" +
+        escape(item.compares.quote) +
+        cite(item.compares) +
+        "</blockquote>"
+      : "") +
+    "</section>"
+  );
+}
+function inbox() {
+  const list = data.queue.map(sourceById);
+  return (
+    '<section class="inbox"><small>知识整理　 /　 ' +
+    list.length +
+    " 份待处理</small><h2>" +
+    (list.length ? "从笔记提取知识" : "收录原文，逐步建立知识体系") +
+    "</h2><p>按内容归类，复用已有概念。先核对依据，再应用到知识树。</p>" +
+    button("collect", "收录笔记", "", "primary") +
+    button("paste", "粘贴原文") +
+    (window.showDirectoryPicker
+      ? button("watch", watching ? "停止同步" : "连接本地文件夹")
+      : "") +
+    (watching && data.ai
+      ? button(
+          "automation",
+          watching.auto ? "关闭自动整理" : "开启本次 " + data.ai + " 自动整理",
+        )
+      : "") +
+    (list.length
+      ? '<div class="batch">' +
+        list
+          .map(
+            (source, index) =>
+              '<label><input class="pickSource" type="checkbox" ' +
+              (index < 6 ? "checked" : "") +
+              ' value="' +
+              source.id +
+              '"> ' +
+              escape(source.origin) +
+              " <small>v" +
+              source.version +
+              "</small></label>",
+          )
+          .join("") +
+        "</div>" +
+        button("local", "本地提取并预览", "", "primary") +
+        (data.ai
+          ? button("grow", "用 " + data.ai + " 深度整理")
+          : "<p>外部模型已禁用</p>")
+      : "") +
+    '<p id="syncStatus">' +
+    escape(syncStatus) +
+    "</p><small>每批最多 6 篇 · 收录仅在本机完成，使用模型前单独确认</small></section>"
+  );
+}
 async function load() {
   data = await api("load");
   spaces.add(space);
@@ -167,13 +272,16 @@ function render() {
     panel.innerHTML =
       heading(path(entry.id)) +
       '<span class="tag">' +
-      escape(entry.kind) +
+      escape(kindLabels[entry.kind] || entry.kind) +
       (entry.provisional ? " · 暂定" : "") +
       "</span> " +
       cite(entry.evidence) +
+      (entry.date ? "<small>事件日期 " + escape(entry.date) + "</small>" : "") +
       button("edit", "调整分类", entry.id) +
       button("relate", "添加关联", entry.id) +
       button("page", "查看图谱", 1) +
+      (data.ai ? button("organize", "整理此分支", entry.id) : "") +
+      (entry.decision ? button("follow", "追加验证", entry.id) : "") +
       (decision
         ? "<h3>当时的决策</h3>" +
           escape(decision.constraints) +
@@ -191,6 +299,8 @@ function render() {
             .join("") +
           "<p>预期 " +
           escape(decision.expected || "未知") +
+          "</p><p>验证方式 " +
+          escape(decision.verify || "未知") +
           "</p>"
         : "") +
       (children(entry.id).length
@@ -201,24 +311,27 @@ function render() {
         .filter((item) => item.node === entry.id)
         .map(
           (item) =>
-            "<p><small>" +
-            escape(item.date || item.kind) +
-            "</small>　" +
-            escape(item.text) +
-            cite(item.evidence) +
-            "</p>",
+            claimCard(item) +
+            (!entry.decision
+              ? button(
+                  "compare",
+                  "追加核对结果",
+                  String(state.claims.indexOf(item)),
+                )
+              : ""),
         )
         .join("") +
       "<h3>关联与依据</h3>" +
       (state.links
         .filter((link) => [link.from, link.to].includes(entry.id))
-        .map((link) =>
-          row(
-            "node",
-            title(link.from) + " → " + title(link.to),
-            link.type + " · " + link.reason,
-            link.from === entry.id ? link.to : link.from,
-          ),
+        .map(
+          (link) =>
+            row(
+              "node",
+              title(link.from) + " → " + title(link.to),
+              link.type + " · " + link.reason,
+              link.from === entry.id ? link.to : link.from,
+            ) + cite(link.evidence),
         )
         .join("") || empty);
     return;
@@ -233,35 +346,14 @@ function render() {
       " 条关联　 /　 " +
       data.sources.length +
       " 份原文</p>" +
+      demoPanel() +
+      inbox() +
       (state.nodes.length
         ? "<h3>主题目录</h3>" +
           nodes(children(null)) +
           "<h3>最近收录</h3>" +
           nodes(state.nodes.slice(-6).reverse())
-        : '<div class="empty"><svg viewBox="0 0 240 135"><path d="M24 42L112 70 196 25M112 70L183 112M112 70L58 111" stroke="#8fb8aa" stroke-width="2" fill="none"/>' +
-          [
-            [24, 42],
-            [196, 25],
-            [183, 112],
-            [58, 111],
-            [112, 70],
-          ]
-            .map(
-              ([left, top], index) =>
-                '<circle cx="' +
-                left +
-                '" cy="' +
-                top +
-                '" r="' +
-                (index === 4 ? 20 : 11) +
-                '" fill="' +
-                ["#93c3b2", "#cc976b", "#549581", "#b1c9bf", "#176956"][index] +
-                '"/>',
-            )
-            .join("") +
-          "</svg><h2>从你的 Obsidian 笔记开始</h2><p>选择本地库文件夹，预览目录和双链。原始文件保持不变。</p>" +
-          button("pick", "选择本地文件夹", "", "primary") +
-          "</div>") +
+        : "") +
       button("page", "记录一段实践", 5);
   }
   if (page === 1) graph();
@@ -283,7 +375,7 @@ function render() {
     panel.innerHTML +=
       button("inspect", "检查重叠与冲突") +
       button("json", "编辑提案") +
-      (data.ai ? button("organize", "Codex 整理") : "") +
+      (data.ai ? button("organize", data.ai + " 整理") : "") +
       '<div id="issues"></div><h3>待审阅</h3>' +
       (data.reviews
         .map((item) =>
@@ -302,29 +394,44 @@ function render() {
         .map((item) => row("node", title(item.node), item.text, item.node))
         .join("") || empty);
   if (page === 4)
-    panel.innerHTML += data.history
-      .slice()
-      .reverse()
-      .map(
-        (item) =>
-          "<h3>v" +
-          item.rev +
-          "　" +
-          escape(
-            item.event.plan?.reason ??
-              (item.rev ? "恢复版本 " + item.event.restore : "初始化"),
-          ) +
-          "</h3><small>" +
-          escape(item.created) +
-          "</small>" +
-          (item.rev < data.base
-            ? button("restore", "恢复到这里", item.rev)
-            : "") +
-          "<details><summary>查看记录</summary><pre>" +
-          escape(JSON.stringify(item.event, null, 2)) +
-          "</pre></details>",
-      )
-      .join("");
+    panel.innerHTML +=
+      "<h3>事件时间线</h3>" +
+      (state.nodes
+        .filter((item) => item.date)
+        .sort((left, right) => right.date.localeCompare(left.date))
+        .map((item) =>
+          row(
+            "node",
+            item.date + " · " + item.title,
+            kindLabels[item.kind],
+            item.id,
+          ),
+        )
+        .join("") || empty) +
+      "<h3>提交记录</h3>" +
+      data.history
+        .slice()
+        .reverse()
+        .map(
+          (item) =>
+            "<h3>v" +
+            item.rev +
+            "　" +
+            escape(
+              item.event.plan?.reason ??
+                (item.rev ? "恢复版本 " + item.event.restore : "初始化"),
+            ) +
+            "</h3><small>" +
+            escape(item.created) +
+            "</small>" +
+            (item.rev < data.base
+              ? button("restore", "恢复到这里", item.rev)
+              : "") +
+            "<details><summary>查看记录</summary><pre>" +
+            escape(JSON.stringify(item.event, null, 2)) +
+            "</pre></details>",
+        )
+        .join("");
   if (page === 5)
     panel.innerHTML +=
       '<input id="title" placeholder="标题"><select id="kind">' +
@@ -342,6 +449,11 @@ function render() {
       options(state.nodes) +
       '</select><input type="date" id="date"><textarea id="body" placeholder="背景、经过、观察或反思"></textarea><div id="decision" hidden><input id="choice" placeholder="当时的选择"><input id="option" placeholder="备选方案"><input id="reason" placeholder="未选原因，留空表示未知"><input id="expected" placeholder="预期结果"></div>' +
       button("save", "预览记录", "", "primary");
+  if (page === 5)
+    get("#decision").insertAdjacentHTML(
+      "beforeend",
+      '<input id="verify" placeholder="如何验证，什么情况会推翻判断">',
+    );
 }
 function graph() {
   const list = data.state.nodes;
@@ -433,6 +545,8 @@ async function preview(result) {
     return;
   }
   const { plan, token } = result;
+  const label = (id) =>
+    plan.nodes.find((item) => item.id === id)?.title || title(id);
   popup(
     "变更预览",
     "<p>" +
@@ -444,6 +558,27 @@ async function preview(result) {
       " 条关联 · " +
       plan.claims.length +
       " 条主张</p>" +
+      (result.found?.themes?.length
+        ? "<h3>识别的知识点</h3>" +
+          result.found.themes
+            .map(
+              (item) =>
+                "<p><b>" +
+                escape(item.name) +
+                "</b>　" +
+                escape(item.summary) +
+                "</p>",
+            )
+            .join("")
+        : "") +
+      (result.candidates?.length
+        ? "<details><summary>已对照的旧知识</summary>" +
+          result.candidates
+            .map((item) => "<p>" + escape(item) + "</p>")
+            .join("") +
+          "</details>"
+        : "") +
+      (result.paths.length ? "<h3>目录变化</h3>" : "") +
       result.paths
         .map(
           (item) =>
@@ -454,14 +589,47 @@ async function preview(result) {
             "</div>",
         )
         .join("") +
+      (plan.claims.length
+        ? "<h3>主张与依据</h3>" +
+          plan.claims
+            .slice(0, 24)
+            .map(
+              (item) =>
+                "<b>" +
+                escape(label(item.node)) +
+                "</b>" +
+                claimCard(item) +
+                "<blockquote>" +
+                escape(item.evidence.quote) +
+                "</blockquote>",
+            )
+            .join("")
+        : "") +
+      (plan.links.length
+        ? "<h3>跨主题关联</h3>" +
+          plan.links
+            .slice(0, 24)
+            .map(
+              (item) =>
+                "<p>" +
+                escape(
+                  label(item.from) + " → " + label(item.to) + " · " + item.type,
+                ) +
+                "<br>" +
+                escape(item.reason) +
+                cite(item.evidence) +
+                "</p>",
+            )
+            .join("")
+        : "") +
       (result.warnings?.length
-        ? "<p>未解析的双链　" + escape(result.warnings.join("、")) + "</p>"
+        ? "<p>需核对　" + escape(result.warnings.join("、")) + "</p>"
         : "") +
       "<details " +
       (plan.merges?.length ||
       plan.splits?.length ||
-      plan.links.length ||
-      plan.edits.length
+      plan.edits.length ||
+      plan.nodes.some((item) => item.decision)
         ? "open"
         : "") +
       "><summary>操作、证据与受影响关系</summary><pre>" +
@@ -475,8 +643,145 @@ async function preview(result) {
   );
   dialog.plan = plan;
 }
+const demoNotes = [
+  ["首次实验.md", "相机使用间隔拍摄。\n相机支持断网缓存。"],
+  ["模块划分.md", "相机下设拍摄模式。间隔拍摄与连拍都归入拍摄模式。"],
+  ["巡检记录.md", "巡检终端使用间隔拍摄。\n相机不支持断网缓存。"],
+];
+function demoPanel() {
+  if (!space.startsWith("演示 · "))
+    return data.sources.length
+      ? button("demo", "打开离线演示")
+      : "<h3>试一试知识如何生长</h3><p>用三篇虚构笔记体验自动分类、插层和冲突核对。独立演示库不会修改当前库。</p>" +
+          button("demo", "打开离线演示");
+  const index = demoNotes.findIndex(
+    ([origin]) =>
+      !data.state.processed?.includes(
+        data.sources.find((item) => item.origin === origin)?.id,
+      ),
+  );
+  if (index === -1)
+    return (
+      "<h3>三篇笔记已整理</h3><p>打开“相机”核对相反表述，到关联图查看巡检终端与间隔拍摄的联系。</p>" +
+      button("page", "查看关联图", 1)
+    );
+  return (
+    "<h3>离线演示 · 第 " +
+    (index + 1) +
+    " / 3 篇</h3><blockquote>" +
+    escape(demoNotes[index][1]) +
+    "</blockquote>" +
+    button(
+      "demoStep",
+      ["生成短路径", "在原路径中插入分类", "查找跨主题关联与冲突"][index],
+      index,
+    )
+  );
+}
 async function handle(action, key) {
-  if (action === "pick") get("#files").click();
+  if (action === "demo") {
+    stopWatch();
+    space = "演示 · " + crypto.randomUUID().slice(0, 8);
+    await load();
+  }
+  if (action === "demoStep") {
+    const [path, body] = demoNotes[Number(key)];
+    const { ids } = await api("collect", [{ path, body }]);
+    await preview(await api("local", ids));
+  }
+  if (action === "compare") {
+    const item = data.state.claims[Number(key)];
+    popup(
+      "追加核对结果",
+      "<blockquote>" +
+        escape(item.text) +
+        '</blockquote><select id="relation"><option value="disputes">相反证据，保留双方</option><option value="confirms">验证原判断</option><option value="replaces">新结论替代原判断</option></select><input id="scope" placeholder="适用版本或场景"><input type="date" id="observed"><textarea id="observation" placeholder="新观察、依据与局限"></textarea>' +
+        button("recordCheck", "预览核对结果", key, "primary"),
+    );
+  }
+  if (action === "recordCheck") {
+    const item = data.state.claims[Number(key)];
+    const text = get("#observation").value.trim().replace(/\s+/g, " ");
+    const scope = get("#scope").value.trim();
+    const revision = get("#relation").value;
+    if (!scope || !text) throw Error("请写明适用范围与新证据");
+    const quote = scope + " · " + text;
+    const result = await api("note", {
+      title: "核对 · " + title(item.node),
+      body: quote,
+    });
+    await preview(
+      await api("preview", {
+        ...draft(revisionLabels[revision] + " · " + title(item.node)),
+        batch: [result.id],
+        claims: [
+          {
+            node: item.node,
+            kind: revision === "disputes" ? "conflict" : "judgment",
+            text,
+            scope,
+            date: get("#observed").value || undefined,
+            revision,
+            compares: item.evidence,
+            evidence: { source: result.id, line: 1, quote },
+          },
+        ],
+      }),
+    );
+  }
+  if (action === "follow") {
+    page = 5;
+    selected = "";
+    render();
+    get("#parent").value = key;
+    get("#kind").value = "result";
+    get("#title").focus();
+  }
+  if (action === "watch") return watch();
+  if (action === "automation" && watching) {
+    if (
+      !watching.auto &&
+      !confirm(
+        "仅本次连接启用。之后新增或修改的笔记全文和同库相关证据会自动交给 " +
+          data.ai +
+          " 处理，可能发送到外部并消耗额度。每轮最多 6 篇，结果仅生成待审阅提案。停止后已发出的请求无法撤回。确认授权？",
+      )
+    )
+      return;
+    watching.auto = !watching.auto;
+    render();
+  }
+  if (action === "paste")
+    return popup(
+      "收录原文",
+      '<input id="origin" placeholder="来源名（相同名称保存新版本）"><textarea id="text" placeholder="粘贴笔记、技术资料或项目经历"></textarea>' +
+        button("archive", "加入待整理", "", "primary"),
+    );
+  if (action === "archive") {
+    await api("note", {
+      title: get("#origin").value.trim(),
+      body: get("#text").value,
+    });
+    dialog.close();
+    page = 0;
+    selected = "";
+    await load();
+  }
+  if (action === "collect") {
+    collectOnly = true;
+    get("#files").click();
+  }
+  if (action === "pick") {
+    collectOnly = false;
+    get("#files").click();
+  }
+  if (action === "local") {
+    const ids = [...document.querySelectorAll(".pickSource:checked")].map(
+      (input) => input.value,
+    );
+    if (!ids.length || ids.length > 6) throw Error("请选择 1 至 6 篇");
+    return preview(await api("local", ids));
+  }
   if (action === "page" || action === "node") {
     dialog.close();
     selected = action === "node" ? key : "";
@@ -494,7 +799,7 @@ async function handle(action, key) {
         " · " +
         escape(item.created) +
         "</p>" +
-        (data.ai ? button("extract", "Codex 提取", source) : "") +
+        (data.ai ? button("extract", data.ai + " 提取", source) : "") +
         "<pre>" +
         item.body
           .split("\n")
@@ -515,9 +820,30 @@ async function handle(action, key) {
   }
   if (action === "pending") {
     const plan = data.reviews.find((item) => item.token === key).plan;
-    if (plan.base !== data.base)
-      json({ ...plan, base: data.base, reason: "重新核对 · " + plan.reason });
-    else await preview(await api("preview", plan));
+    if (plan.base !== data.base) {
+      const ids = plan.batch?.filter((id) => data.queue.includes(id)) ?? [];
+      popup(
+        "提案已过期",
+        "<p>知识库已更新。请依据现有知识重新计算，或重新发起原操作。</p>" +
+          (ids.length
+            ? button("recompute", "按当前版本重新整理", JSON.stringify(ids))
+            : "") +
+          button("reject", "关闭旧提案", key) +
+          "<details><summary>原提案</summary><pre>" +
+          escape(JSON.stringify(plan, null, 2)) +
+          "</pre></details>",
+      );
+    } else await preview(await api("preview", plan));
+  }
+  if (action === "recompute") {
+    const ids = JSON.parse(key);
+    dialog.close();
+    selected = "";
+    page = 0;
+    await load();
+    for (const input of document.querySelectorAll(".pickSource"))
+      input.checked = ids.includes(input.value);
+    notice("已选中仍待处理的材料，请选择提取方式");
   }
   if (action === "json") json(draft("手动整理"));
   if (action === "revise") json(dialog.plan);
@@ -559,14 +885,87 @@ async function handle(action, key) {
         )
         .join("") || "<p>未检测到明显问题</p>";
   }
-  if (["organize", "extract", "answer"].includes(action)) {
-    if (!confirm("将本库相关材料交给 Codex 处理，可能调用外部模型。确认继续？"))
+  if (["grow", "organize", "extract", "answer"].includes(action)) {
+    const value =
+      action === "grow"
+        ? [...document.querySelectorAll(".pickSource:checked")].map(
+            (input) => input.value,
+          )
+        : key;
+    if (Array.isArray(value) && (!value.length || value.length > 6))
+      throw Error("请选择 1 至 6 篇");
+    if (
+      !confirm(
+        "将所选原文或问题、同库检索出的相关记录和证据交给 " +
+          data.ai +
+          "，可能发送给外部模型。仅处理获准资料，确认继续？",
+      )
+    )
       return;
-    notice("Codex 正在处理…");
-    const result = await api(action, key);
-    if (action === "answer")
-      popup("回答", "<pre>" + escape(result.answer) + "</pre>");
-    else await preview(result);
+    popup(
+      "正在分析",
+      '<p id="stage">准备资料，可能需要几分钟…</p><progress></progress>',
+    );
+    const stage = get("#stage"),
+      started = Date.now(),
+      activeSpace = space;
+    const progress = setInterval(async () => {
+      if (space !== activeSpace || !stage.isConnected) return;
+      const status = await api("progress").catch(() => null);
+      if (status?.stage)
+        stage.textContent =
+          status.stage +
+          " · " +
+          Math.round((Date.now() - started) / 1000) +
+          " 秒";
+    }, 2500);
+    try {
+      const result = await api(action, value, true);
+      if (action === "answer") {
+        dialog.response = result;
+        popup(
+          "回答",
+          "<pre>" +
+            escape(result.answer) +
+            "</pre>" +
+            result.citations
+              .map(
+                (item) =>
+                  "<p>" +
+                  escape(item.key + " · " + item.quote) +
+                  cite(item) +
+                  "</p>",
+              )
+              .join("") +
+            (result.citations.length && data.state.nodes.length
+              ? '<h3>作为推断保存到</h3><select id="destination">' +
+                options(data.state.nodes) +
+                "</select>" +
+                button("remember", "预览写回")
+              : ""),
+        );
+      } else await preview(result);
+    } finally {
+      clearInterval(progress);
+    }
+  }
+  if (action === "remember") {
+    const { answer, citations } = dialog.response;
+    const evidence = citations.map(({ key, ...item }) => item);
+    await preview(
+      await api("preview", {
+        ...draft("保存问答推断"),
+        claims: [
+          {
+            node: get("#destination").value,
+            kind: "inference",
+            text: answer,
+            evidence: evidence[0],
+            support: evidence.slice(1),
+          },
+        ],
+      }),
+    );
   }
   if (action === "edit" || action === "relate") {
     const item = node(key);
@@ -675,9 +1074,23 @@ async function handle(action, key) {
                 ]
               : [],
             expected: value("expected") || undefined,
+            verify: value("verify") || undefined,
           }
         : undefined;
-    const quote = decision ? JSON.stringify(decision) : body;
+    const quote = decision
+      ? [
+          body,
+          decision.choice,
+          ...decision.alternatives.flatMap((item) => [
+            item.option,
+            item.reason,
+          ]),
+          decision.expected,
+          decision.verify,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : body;
     const source = await api("note", { body: quote, title });
     const evidence = { source: source.id, quote, line: 1 };
     const id = "n-" + crypto.randomUUID(),
@@ -722,8 +1135,117 @@ document.addEventListener("click", (event) => {
   const target = event.target.closest("[data-action]");
   if (target) handle(target.dataset.action, target.dataset.key).catch(report);
 });
-get("#import").onclick = () => get("#files").click();
+let collectOnly = false,
+  watching = null,
+  syncStatus = "";
+function stopWatch() {
+  if (watching) clearTimeout(watching.timer);
+  watching = null;
+  syncStatus = "";
+}
+async function watch() {
+  if (watching) {
+    stopWatch();
+    render();
+    return;
+  }
+  const folder = await window.showDirectoryPicker({ mode: "read" });
+  const name = prompt(
+    "只读同步到哪个知识库？关闭页面或切换库后停止。",
+    folder.name,
+  )?.trim();
+  if (!name) return;
+  space = name;
+  selected = "";
+  page = 0;
+  const session = { files: new Map(), auto: false };
+  watching = session;
+  async function scan(handle, prefix = "") {
+    for await (const [name, entry] of handle.entries()) {
+      if (session !== watching) return;
+      if (name.startsWith(".")) continue;
+      if (entry.kind === "directory") {
+        await scan(entry, prefix + name + "/");
+        continue;
+      }
+      if (!/\.md$/i.test(name)) continue;
+      const file = await entry.getFile();
+      const path = prefix + name;
+      const stamp = file.lastModified + "-" + file.size;
+      if (session.files.get(path) === stamp) continue;
+      const body = await file.text();
+      if (session !== watching) return;
+      if (body.trim()) {
+        const result = await api("collect", [{ path, body }]);
+        if (result.added) session.added.push(...result.ids);
+      }
+      session.files.set(path, stamp);
+    }
+  }
+  async function tick() {
+    try {
+      session.added = [];
+      const authorizedAtStart = session.auto;
+      await scan(folder);
+      if (session !== watching) return;
+      syncStatus =
+        folder.name +
+        " · 已扫描 " +
+        session.files.size +
+        " 篇 · " +
+        new Date().toLocaleTimeString();
+      if (session.added.length && session.added.length <= 6) {
+        try {
+          const auto = Boolean(authorizedAtStart && session.auto);
+          if (auto && get("#syncStatus"))
+            get("#syncStatus").textContent = "已发现变更，正在等待模型提案…";
+          const draft = await api(auto ? "grow" : "local", session.added, auto);
+          if (session !== watching) return;
+          if (draft.plan)
+            syncStatus += auto ? " · 已生成模型提案" : " · 已生成本地提案";
+        } catch (error) {
+          if (session !== watching) return;
+          syncStatus += " · 部分内容需手动整理";
+        }
+      }
+      if (session.added.length > 6)
+        syncStatus += " · 本轮超过 6 篇，请分批勾选";
+      if (
+        page === 0 &&
+        !dialog.open &&
+        (session.added.length || !session.timer)
+      ) {
+        const selection = new Map(
+          [...document.querySelectorAll(".pickSource")].map((input) => [
+            input.value,
+            input.checked,
+          ]),
+        );
+        await load();
+        for (const input of document.querySelectorAll(".pickSource"))
+          if (selection.has(input.value))
+            input.checked = selection.get(input.value);
+      } else if (get("#syncStatus"))
+        get("#syncStatus").textContent = syncStatus;
+      if (session === watching) session.timer = setTimeout(tick, 30000);
+    } catch (error) {
+      if (session === watching) {
+        stopWatch();
+        notice(error.message);
+        if (page === 0) await load();
+      }
+    }
+  }
+  syncStatus = "正在扫描 " + folder.name;
+  await load();
+  await tick();
+}
+get("#import").onclick = () => {
+  collectOnly = false;
+  get("#files").click();
+};
 get("#space").onchange = (event) => {
+  stopWatch();
   space = event.target.value;
   selected = "";
   page = 0;
@@ -735,6 +1257,8 @@ document.onchange = (event) => {
 };
 get("#files").onchange = async (event) => {
   try {
+    const raw = collectOnly;
+    collectOnly = false;
     const files = [...event.target.files].filter(
       (file) =>
         /\.md$/i.test(file.name) &&
@@ -747,6 +1271,7 @@ get("#files").onchange = async (event) => {
     const vault = files[0].webkitRelativePath.split("/")[0];
     const name = prompt("目标知识库名称（同名会同步到已有库）", vault)?.trim();
     if (!name) return;
+    stopWatch();
     space = name;
     page = 0;
     selected = "";
@@ -757,6 +1282,16 @@ get("#files").onchange = async (event) => {
         body: await file.text(),
       })),
     );
+    if (space !== name) return;
+    if (raw) {
+      const result = await api(
+        "collect",
+        notes.filter((note) => note.body.trim()),
+      );
+      await load();
+      notice("新增 " + result.added + " 份原文");
+      return;
+    }
     await preview(
       await api(
         "import",
@@ -781,7 +1316,7 @@ get("#search").onkeydown = async (event) => {
     ];
     panel.innerHTML =
       heading(query) +
-      (data.ai ? button("answer", "让 Codex 回答", query) : "") +
+      (data.ai ? button("answer", "让 " + data.ai + " 回答", query) : "") +
       "<h3>相关知识</h3>" +
       nodes(matches.map(node)) +
       result.results

@@ -304,3 +304,62 @@ dialog input[type="checkbox"] {
 dialog label {
   display: block;
 }
+.inbox {
+  padding: 24px;
+  background: #f1f7f4;
+  border: 1px solid #deebe5;
+  border-radius: 14px;
+  margin: 18px 0;
+}
+.inbox h2 {
+  margin: 6px 0;
+}
+.inbox p {
+  margin: 6px 0 15px;
+}
+.batch {
+  background: #fff;
+  max-height: 260px;
+  overflow: auto;
+  padding: 12px;
+  margin: 16px 0;
+  border-radius: 10px;
+}
+.batch label {
+  display: block;
+  padding: 5px;
+  cursor: pointer;
+}
+.batch label:hover {
+  background: #f1f7f4;
+}
+.batch input {
+  width: auto;
+  display: inline;
+  margin: 0 9px 0 0;
+  accent-color: var(--accent);
+}
+.claim {
+  padding: 10px 0;
+  border-bottom: 1px solid #e5ebe8;
+  margin: 5px 0;
+}
+.inbox input[type="checkbox"] {
+  width: auto;
+}
+.inbox button {
+  margin: 3px;
+}
+dialog input[type="date"] {
+  display: block;
+}
+blockquote {
+  padding-left: 12px;
+  border-left: 3px solid #b7d4c8;
+  margin: 12px 0 18px;
+  color: #566c64;
+}
+progress {
+  width: 100%;
+  accent-color: var(--accent);
+}

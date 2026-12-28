@@ -5,6 +5,7 @@ import {
   hash,
   norm,
   pathOf,
+  replaced,
   trail,
   type State,
   type Evidence,
@@ -284,7 +285,15 @@ export function exportVault(wiki: Wiki, dest: string) {
     lines.push(
       ...detail.children.map(ref),
       ...detail.claims.map((item) =>
-        [item.date, item.kind, safe(item.text), cite(item.evidence)].join(" "),
+        [
+          item.date,
+          replaced(state, item) ? "已被替代" : item.kind,
+          safe(item.text),
+          safe(item.scope ?? ""),
+          cite(item.evidence),
+          ...(item.support?.map(cite) ?? []),
+          item.compares ? item.revision + " " + cite(item.compares) : "",
+        ].join(" "),
       ),
       ...detail.links.map((link) =>
         [
