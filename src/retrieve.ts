@@ -1,5 +1,5 @@
 import { norm, pathOf, replaced, type State, type Evidence } from "./model.ts";
-import { rank } from "./engine.ts";
+import { indexFor, rank } from "./engine.ts";
 import type { Wiki } from "./store.ts";
 
 export function neighborhood(
@@ -8,11 +8,12 @@ export function neighborhood(
   seeds: string[] = [],
 ) {
   const selected = new Set(seeds);
+  const index = indexFor(state);
   const scores = new Map<string, number>();
   for (const query of queries.slice(0, 16)) {
     const term = norm(query);
     if (!term) continue;
-    for (const item of rank(state, term))
+    for (const item of rank(state, term, index))
       scores.set(item.id, (scores.get(item.id) ?? 0) + item.score);
     for (const node of state.nodes) {
       const names = [
@@ -97,6 +98,7 @@ export function contextFor(
       claims: ordered.slice(0, 6).map((item) => ({
         ref: cite(item.evidence),
         kind: item.kind,
+        facet: item.facet,
         text: item.text.slice(0, 400),
         date: item.date,
         scope: item.scope,

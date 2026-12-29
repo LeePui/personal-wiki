@@ -51,6 +51,21 @@ const entry = z.strictObject({
 });
 const claim = z.strictObject({
   node: id,
+  facet: z
+    .enum([
+      "综合理解",
+      "定义",
+      "动机",
+      "原理",
+      "方法",
+      "适用场景",
+      "优势",
+      "局限",
+      "实践",
+      "个人理解",
+      "待验证",
+    ])
+    .optional(),
   text,
   kind: z.enum([
     "excerpt",
@@ -245,6 +260,14 @@ export function change(
   );
   for (const item of plan.claims) {
     find(item.node);
+    check(
+      item.facet !== "综合理解" || item.kind === "inference",
+      "综合理解应标为推断",
+    );
+    check(
+      item.facet !== "个人理解" || item.kind === "judgment",
+      "个人理解应标为判断",
+    );
     verify(item.evidence);
     for (const source of item.support ?? []) verify(source);
     check(!!item.compares === !!item.revision, "修订需标明对照证据和修订类型");
@@ -261,7 +284,9 @@ export function change(
         check(
           before.claims.filter(
             (old) =>
-              old.node === item.node && sameEvidence(old.evidence, prior),
+              old.node === item.node &&
+              old.facet !== "综合理解" &&
+              sameEvidence(old.evidence, prior),
           ).length === 1,
           "该引文对应多条主张，请以冲突形式保留并人工核对",
         );
@@ -342,6 +367,7 @@ export function sameEvidence(left: Evidence, right: Evidence) {
   );
 }
 export function replaced(state: State, claim: State["claims"][number]) {
+  if (claim.facet === "综合理解") return false;
   return state.claims.some(
     (other) =>
       other.node === claim.node &&

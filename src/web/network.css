@@ -1,0 +1,92 @@
+.canvas {
+  overflow: auto;
+  background: radial-gradient(#dce4df 1px, transparent 1px) 0 0 / 17px 17px;
+  max-height: 62vh;
+}
+.diagram {
+  display: block;
+  margin: auto;
+}
+.diagram.compact {
+  max-width: 100%;
+  height: auto;
+}
+@media (max-width: 1080px) {
+  .diagram.compact {
+    max-width: none;
+    min-width: 0;
+  }
+}
+.diagram path {
+  stroke: #a4bbb3;
+  stroke-width: 1.6;
+  fill: none;
+}
+.diagram .near {
+  stroke: #175c50;
+  stroke-width: 2;
+}
+.diagram .bridge {
+  stroke: #b87a3d;
+  stroke-dasharray: 5 4;
+  stroke-width: 1.6;
+}
+.diagram text {
+  fill: #203835;
+  font-size: 15px;
+  font-weight: 550;
+  text-anchor: middle;
+}
+.diagram g {
+  cursor: pointer;
+}
+.diagram rect {
+  stroke: #b8cfc6;
+  fill: white;
+  stroke-width: 1.2;
+}
+.diagram g:hover rect,
+.diagram g:focus-visible rect {
+  stroke: #175c50;
+  stroke-width: 2.5;
+}
+.diagram .active rect {
+  fill: #175c50;
+  stroke: #175c50;
+}
+.diagram .active text {
+  fill: white;
+}
+.diagram .fresh rect {
+  fill: #fff0dc;
+  stroke: #df995d;
+}
+.diagram .work rect {
+  fill: #f6f3eb;
+  stroke: #cabb99;
+}
+.semantic {
+  padding: 9px 18px;
+  border-top: 1px solid #eff2ed;
+}
+.semantic small {
+  display: block;
+}
+.semantic span {
+  font-size: 13px;
+  color: #995012;
+}
+.edges {
+  max-height: 32vh;
+  overflow: auto;
+}
+.edges button {
+  font-size: 14px;
+  padding: 3px 9px;
+}
+.graph {
+  border-radius: 14px;
+  margin-top: 14px;
+  border: 1px solid #dbe3df;
+  overflow: hidden;
+}

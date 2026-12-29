@@ -5,28 +5,43 @@ import { planSchema, check } from "./model.ts";
 import { search, show, exportVault, suggest, review } from "./views.ts";
 import { ask, brief } from "./agent.ts";
 import { execFileSync } from "node:child_process";
-import { planSources, answer } from "./planner.ts";
+import { planSources, answer, provider } from "./planner.ts";
+import { discuss, synthesize } from "./reading.ts";
+import { localPlan } from "./local.ts";
 
 process.umask(0o077);
 const [dir, command, arg, extra, ...rest] = process.argv.slice(2);
 const usage =
-  "node src/cli.ts <workspace> init | ingest FILE [ORIGIN] | suggest SOURCE | search QUERY | ask QUESTION | brief SOURCE | grow SOURCE | answer QUESTION | propose SOURCE PROGRAM [ARG...] | show ID | context | schema | preview FILE | apply TOKEN | reject TOKEN REASON | history | restore REV BASE | review | export NEW_DIR";
+  "node src/cli.ts <workspace> init | ingest FILE [ORIGIN] | suggest SOURCE | local SOURCE | search QUERY | ask QUESTION | brief SOURCE | grow SOURCE | answer QUESTION | read SOURCE QUESTION | synthesize ID | propose SOURCE PROGRAM [ARG...] | show ID | context | schema | preview FILE | apply TOKEN | reject TOKEN REASON | history | restore REV BASE | review | export NEW_DIR";
 function run(wiki: Wiki) {
   check(
     command === "propose" ||
       (!rest.length &&
-        (!extra || ["ingest", "reject", "restore"].includes(command))),
+        (!extra || ["ingest", "reject", "restore", "read"].includes(command))),
     usage,
   );
   if (!["init", "context", "schema", "review", "history"].includes(command))
     check(arg, usage);
   switch (command) {
+    case "local":
+      return localPlan(wiki, [arg]);
+    case "read":
+    case "synthesize":
     case "grow":
     case "answer":
       check(
         process.env.WIKI_OLLAMA || process.env.WIKI_CODEX !== "0",
         "禁用了模型",
       );
+      if (command === "read") {
+        check(extra, usage);
+        return discuss(
+          wiki,
+          { source: arg, question: extra, history: [] },
+          provider(),
+        );
+      }
+      if (command === "synthesize") return synthesize(wiki, arg, provider());
       return command === "grow" ? planSources(wiki, [arg]) : answer(wiki, arg);
     case "init":
     case "context":

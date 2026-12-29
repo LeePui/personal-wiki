@@ -162,7 +162,8 @@ export class Wiki {
       .get(token);
     return {
       token,
-      ...review,
+      status: String(review?.status),
+      note: String(review?.note ?? ""),
       plan,
       paths: result.paths,
       affected: result.affected,
@@ -197,7 +198,23 @@ export class Wiki {
         "提案已过期",
       );
       const result = change(state, plan, this.verifier());
-      return this.save(base, { plan, paths: result.paths }, result.state);
+      const touched = new Set([
+        ...plan.claims.map((item) => item.node),
+        ...plan.links.flatMap((item) => [item.from, item.to]),
+        ...plan.edits.map((item) => item.id),
+        ...(plan.merges ?? []).flatMap((item) => [item.from, item.to]),
+        ...(plan.splits ?? []).flatMap((item) => [item.from, item.to]),
+      ]);
+      const labels = Object.fromEntries(
+        [...state.nodes, ...result.state.nodes]
+          .filter((item) => touched.has(item.id))
+          .map((item) => [item.id, item.title]),
+      );
+      return this.save(
+        base,
+        { plan, paths: result.paths, labels },
+        result.state,
+      );
     });
   }
   restore(rev: number, expected: number) {

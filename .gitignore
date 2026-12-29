@@ -14,3 +14,15 @@
 .env*
 .DS_Store
 node_modules/
+*.zip
+*.log
+*.pem
+*.key
+*.sqlite-*
+*.db-*
+*.local
+**/.obsidian/
+**/vault/
+**/.personal-wiki/
+**/exports/
+**/private/

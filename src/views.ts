@@ -161,8 +161,11 @@ export function review(wiki: Wiki) {
           ),
       )
       .map((item) => item.id),
-    attention: state.claims.filter((item) =>
-      ["conflict", "pending"].includes(item.kind),
+    attention: state.claims.filter(
+      (item) =>
+        (["conflict", "pending"].includes(item.kind) ||
+          item.facet === "待验证") &&
+        !replaced(state, item),
     ),
     reviews: wiki.db
       .prepare("SELECT token,status,note,plan FROM reviews")
@@ -176,7 +179,7 @@ const safe = (text: string) =>
       (char) => "&#" + char.charCodeAt(0) + ";",
     )
     .replaceAll("\n", " ");
-export function exportVault(wiki: Wiki, dest: string) {
+export function markdownPages(wiki: Wiki) {
   const { state, base } = wiki.current();
   const ref = (id: string) =>
     "[[" +
@@ -287,6 +290,7 @@ export function exportVault(wiki: Wiki, dest: string) {
       ...detail.claims.map((item) =>
         [
           item.date,
+          item.facet,
           replaced(state, item) ? "已被替代" : item.kind,
           safe(item.text),
           safe(item.scope ?? ""),
@@ -307,6 +311,10 @@ export function exportVault(wiki: Wiki, dest: string) {
     );
     pages.set(node.id, lines.filter(Boolean).join("\n\n"));
   }
+  return { pages, base };
+}
+export function exportVault(wiki: Wiki, dest: string) {
+  const { pages, base } = markdownPages(wiki);
   mkdirSync(dest, { mode: 0o700 });
   for (const [name, body] of pages)
     writeFileSync(join(dest, name + ".md"), body + "\n", {

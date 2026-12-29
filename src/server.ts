@@ -8,8 +8,11 @@ import { ask } from "./agent.ts";
 import { inspect, rank } from "./engine.ts";
 import { localPlan } from "./local.ts";
 import { answer, planSources, provider, type Model } from "./planner.ts";
-import { review, suggest } from "./views.ts";
+import { review, suggest, markdownPages } from "./views.ts";
+import { zipSync, strToU8 } from "fflate";
 import { vaultPlan, collect, queue } from "./vault.ts";
+import { discuss, synthesize } from "./reading.ts";
+import { growNewBranch } from "./automation.ts";
 
 export function server(root: string, model: Model = provider()) {
   const active = new Map<string, string>();
@@ -29,15 +32,29 @@ export function server(root: string, model: Model = provider()) {
     try {
       check(req.headers.host === host, "仅限本机");
       const url = req.url!;
+      if (req.method === "GET" && url === "/favicon.ico") {
+        res.writeHead(204).end();
+        return;
+      }
       if (
         req.method === "GET" &&
-        ["/", "/app.js", "/style.css"].includes(url)
+        [
+          "/",
+          "/app.js",
+          "/style.css",
+          "/studio.html",
+          "/studio.js",
+          "/studio.css",
+          "/sample.js",
+          "/network.js",
+          "/network.css",
+        ].includes(url)
       ) {
         res.setHeader(
           "Content-Type",
-          (url === "/"
+          (url === "/" || url.endsWith(".html")
             ? "text/html"
-            : url === "/app.js"
+            : url.endsWith(".js")
               ? "text/javascript"
               : "text/css") + "; charset=utf-8",
         );
@@ -79,6 +96,22 @@ export function server(root: string, model: Model = provider()) {
       wiki = new Wiki(dir, !existsSync(join(dir, "wiki.sqlite")));
       const { state, base, workspace } = wiki.current();
       switch (action) {
+        case "export": {
+          const { pages } = markdownPages(wiki);
+          const files = Object.fromEntries(
+            [...pages].map(([name, body]) => [
+              name + ".md",
+              strToU8(body + "\n"),
+            ]),
+          );
+          res.setHeader("Content-Type", "application/zip");
+          res.setHeader(
+            "Content-Disposition",
+            "attachment; filename=personal-wiki-v" + base + ".zip",
+          );
+          res.end(zipSync(files));
+          break;
+        }
         case "load": {
           const report = review(wiki);
           send({
@@ -142,15 +175,31 @@ export function server(root: string, model: Model = provider()) {
           );
           break;
         }
+        case "related": {
+          const article = wiki.source(z.string().parse(value));
+          send(rank(state, article.body.slice(0, 12000)));
+          break;
+        }
         case "ask":
           send({ ...ask(wiki, value), ranked: rank(state, value) });
           break;
         case "inspect":
           send(inspect(state));
           break;
+        case "autoLocal":
+          send(
+            await growNewBranch(
+              wiki,
+              z.array(z.string()).min(1).max(6).parse(value),
+            ),
+          );
+          break;
         case "local":
           send(localPlan(wiki, z.array(z.string()).min(1).max(6).parse(value)));
           break;
+        case "synthesize":
+        case "discuss":
+        case "autoGrow":
         case "grow":
         case "answer":
         case "extract":
@@ -168,6 +217,8 @@ export function server(root: string, model: Model = provider()) {
                 ? "修正未通过校验的提案"
                 : "对齐已有概念、比较证据和组织目录",
               query: "分析问题和检索词",
+              reading: "对照文章与已有知识",
+              synthesize: "综合概念、适用条件与证据",
               answer: "核对原文并整理回答",
             };
             active.set(dir, stages[String(input.task)]);
@@ -175,7 +226,19 @@ export function server(root: string, model: Model = provider()) {
           };
           active.set(dir, "准备资料");
           try {
-            if (action === "answer")
+            if (action === "autoGrow")
+              send(
+                await growNewBranch(
+                  wiki,
+                  z.array(z.string()).min(1).max(6).parse(value),
+                  run,
+                ),
+              );
+            else if (action === "synthesize")
+              send(await synthesize(wiki, z.string().parse(value), run));
+            else if (action === "discuss")
+              send(await discuss(wiki, value, run));
+            else if (action === "answer")
               send(
                 await answer(wiki, z.string().trim().min(1).parse(value), run),
               );

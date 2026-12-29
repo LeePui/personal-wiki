@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>知识脉络 · Personal Wiki</title>
+    <link rel="stylesheet" href="/network.css" />
+    <link rel="stylesheet" href="/studio.css" />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/"
+        ><svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+          <rect width="36" height="36" rx="10" fill="#175c50" />
+          <path
+            d="m8 18 10-10 10 10-10 10zM8 18h20M18 8v20"
+            stroke="#f5e9ca"
+            fill="none"
+            stroke-width="1.7"
+          />
+          <circle cx="18" cy="18" r="3.8" fill="white" /></svg
+        >Personal Wiki</a
+      ><select id="library" aria-label="知识库"></select>
+      <nav id="tabs"></nav>
+      <a href="/">返回工作台 ↗</a>
+    </header>
+    <main id="view"><p>正在打开知识脉络…</p></main>
+    <dialog>
+      <form method="dialog"><button>关闭 ×</button></form>
+      <section id="detail"></section>
+    </dialog>
+    <output hidden></output>
+    <script type="module" src="/studio.js"></script>
+  </body>
+</html>

@@ -69,7 +69,7 @@ const shape = {
   moves:
     "移动已有节点数组 {id,to:新父ID或null,ref}，插层时新建中间节点再移动已有子项",
   claims:
-    "主张数组 {node:节点ID,text,kind:fact|judgment|inference|pending|conflict,ref,scope?:适用条件,date?,compares?:已有主张E编号,revision?:disputes|replaces|confirms}，compares和revision成对出现",
+    "主张数组 {node:节点ID,text,facet:定义|动机|原理|方法|适用场景|优势|局限|实践|待验证,kind:fact|judgment|inference|pending|conflict,ref,supportRefs?:补充证据编号字符串数组,scope?:适用条件,date?,compares?:已有主张E编号,revision?:disputes|replaces|confirms}。按维度融合到已有概念，重复事实不再添加。不得代用户生成个人理解。对方法尽可能分别提取步骤、适用场景、优势、局限及仍缺少的验证，多份材料支持同一判断时使用supportRefs。compares和revision成对出现",
   links:
     "有方向的关联数组 {from:节点ID,to:节点ID,type:related|part_of|is_a|uses|implements|solves|informs|validates|contradicts|supersedes,reason,ref}",
 };
@@ -105,10 +105,20 @@ function compile(
     base,
     reason: draft.reason,
     nodes: draft.nodes.map(expand),
-    claims: draft.claims.map(({ compares, ...item }) => ({
-      ...expand(item),
-      compares: compares ? resolve(compares) : undefined,
-    })),
+    claims: draft.claims.map(({ compares, supportRefs, ...item }) => {
+      check(
+        !("support" in item) &&
+          !["综合理解", "个人理解"].includes(String(item.facet)),
+        "模型不能直接写入个人理解或未校验的依据",
+      );
+      return {
+        ...expand(item),
+        support: supportRefs
+          ? z.array(z.string()).max(24).parse(supportRefs).map(resolve)
+          : undefined,
+        compares: compares ? resolve(compares) : undefined,
+      };
+    }),
     moves: draft.moves.map((item) => {
       const original = state.nodes.find((node) => node.id === item.id);
       check(original, "只能移动已有节点");
@@ -118,8 +128,7 @@ function compile(
   });
   for (const entry of plan.nodes)
     check(!entry.locked && entry.provisional, "AI 新节点必须为暂定且未锁定");
-  for (const item of plan.claims)
-    check(!item.support, "模型仅可引用给出的证据编号");
+
   const used = new Set(
     [...plan.nodes, ...plan.claims, ...plan.moves, ...plan.links].map(
       (item) => item.evidence.source,

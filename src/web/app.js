@@ -1,3 +1,5 @@
+import { diagram, relations } from "./network.js";
+let center;
 const get = (selector) => document.querySelector(selector);
 const panel = get("article"),
   dialog = get("dialog"),
@@ -151,19 +153,22 @@ const kindLabels = {
   judgment: "个人判断",
 };
 function claimCard(item) {
-  const past = data.state.claims.some(
-    (other) =>
-      other.node === item.node &&
-      other.revision === "replaces" &&
-      other.compares?.source === item.evidence.source &&
-      other.compares.line === item.evidence.line &&
-      other.compares.quote === item.evidence.quote,
-  );
+  const past =
+    item.facet !== "综合理解" &&
+    data.state.claims.some(
+      (other) =>
+        other.node === item.node &&
+        other.revision === "replaces" &&
+        other.compares?.source === item.evidence.source &&
+        other.compares.line === item.evidence.line &&
+        other.compares.quote === item.evidence.quote,
+    );
   return (
     '<section class="claim"><small>' +
     escape(
       [
         item.date,
+        item.facet,
         past ? "已被替代" : kindLabels[item.kind],
         item.scope,
         revisionLabels[item.revision],
@@ -197,6 +202,12 @@ function inbox() {
     button("paste", "粘贴原文") +
     (window.showDirectoryPicker
       ? button("watch", watching ? "停止同步" : "连接本地文件夹")
+      : "") +
+    (watching
+      ? button(
+          "autoBranch",
+          watching.branch ? "关闭新分支自动写入" : "允许自动写入全新分支",
+        )
       : "") +
     (watching && data.ai
       ? button(
@@ -277,6 +288,7 @@ function render() {
       "</span> " +
       cite(entry.evidence) +
       (entry.date ? "<small>事件日期 " + escape(entry.date) + "</small>" : "") +
+      button("studio", "探索知识脉络", entry.id, "primary") +
       button("edit", "调整分类", entry.id) +
       button("relate", "添加关联", entry.id) +
       button("page", "查看图谱", 1) +
@@ -329,7 +341,7 @@ function render() {
             row(
               "node",
               title(link.from) + " → " + title(link.to),
-              link.type + " · " + link.reason,
+              relations[link.type] + " · " + link.reason,
               link.from === entry.id ? link.to : link.from,
             ) + cite(link.evidence),
         )
@@ -346,6 +358,7 @@ function render() {
       " 条关联　 /　 " +
       data.sources.length +
       " 份原文</p>" +
+      button("studio", "探索当前库的知识脉络 →", "", "primary") +
       demoPanel() +
       inbox() +
       (state.nodes.length
@@ -447,12 +460,15 @@ function render() {
         .join("") +
       '</select><select id="parent"><option value="">顶层</option>' +
       options(state.nodes) +
-      '</select><input type="date" id="date"><textarea id="body" placeholder="背景、经过、观察或反思"></textarea><div id="decision" hidden><input id="choice" placeholder="当时的选择"><input id="option" placeholder="备选方案"><input id="reason" placeholder="未选原因，留空表示未知"><input id="expected" placeholder="预期结果"></div>' +
+      '</select><input type="date" id="date"><textarea id="body" placeholder="背景、经过、观察或反思"></textarea><div id="requirement" hidden><input id="goal" placeholder="业务目标"><input id="success" placeholder="成功标准"><input id="limits" placeholder="约束条件"></div><div id="decision" hidden><input id="choice" placeholder="当时的选择"><input id="option" placeholder="备选方案"><input id="reason" placeholder="未选原因，留空表示未知"><input id="expected" placeholder="预期结果"></div>' +
+      '<label>关联技术（可选）<select id="technology"><option value="">暂不关联</option>' +
+      options(state.nodes) +
+      '</select></label><input id="technicalReason" placeholder="为什么使用或关联这项技术">' +
       button("save", "预览记录", "", "primary");
   if (page === 5)
     get("#decision").insertAdjacentHTML(
       "beforeend",
-      '<input id="verify" placeholder="如何验证，什么情况会推翻判断">',
+      '<input id="verify" placeholder="如何验证，什么情况会推翻判断"><textarea id="more" placeholder="其他备选，每行一个。用 | 分隔方案与未选理由，可留空理由"></textarea>',
     );
 }
 function graph() {
@@ -461,69 +477,10 @@ function graph() {
     panel.innerHTML += empty;
     return;
   }
-  const width = Math.max(800, list.length * 38);
-  const coords = new Map(
-    list.map((item, index) => {
-      const angle = (index * 2 * Math.PI) / list.length;
-      return [
-        item.id,
-        [
-          width / 2 + Math.cos(angle) * width * 0.35,
-          width * 0.36 + Math.sin(angle) * width * 0.28,
-        ],
-      ];
-    }),
-  );
-  const edges = [
-    ...data.state.links,
-    ...list
-      .filter((item) => item.parent)
-      .map((item) => ({ from: item.parent, to: item.id })),
-  ];
-  panel.innerHTML +=
-    '<p>实线表示目录层级，虚线表示知识关联。点击节点查看原文和依据。</p><svg class="graph" viewBox="0 0 ' +
-    width +
-    " " +
-    width * 0.72 +
-    '">' +
-    edges
-      .map((link) => {
-        const [left, top] = coords.get(link.from),
-          [end, bottom] = coords.get(link.to);
-        return (
-          '<line class="' +
-          (link.type ? "semantic" : "") +
-          '" x1="' +
-          left +
-          '" y1="' +
-          top +
-          '" x2="' +
-          end +
-          '" y2="' +
-          bottom +
-          '"/>'
-        );
-      })
-      .join("") +
-    list
-      .map((item) => {
-        const [left, top] = coords.get(item.id);
-        return (
-          '<g data-action="node" data-key="' +
-          item.id +
-          '" transform="translate(' +
-          left +
-          " " +
-          top +
-          ')"><circle r="10" fill="' +
-          (item.parent ? "#69a899" : "#166a58") +
-          '"/><text text-anchor="middle" y="29">' +
-          escape(item.title.slice(0, 14)) +
-          "</text></g>"
-        );
-      })
-      .join("") +
-    "</svg>";
+  const id = node(center)?.id ?? list[0].id;
+  panel.innerHTML += `<p>${list.length > 18 ? "聚焦当前分支，选择节点切换。" : "沿层级浏览，在图下查看关联依据。"}</p><select id="center">${options(list)}</select> <button data-action="node" data-key="${id}">查看概念页</button><div class="graph">${diagram(data.state, id, escape, "center")}</div>`;
+  get("#center").value = id;
+  get("#center").onchange = (event) => handle("center", event.target.value);
 }
 function draft(reason) {
   return { workspace: data.workspace, base: data.base, reason };
@@ -613,7 +570,11 @@ async function preview(result) {
               (item) =>
                 "<p>" +
                 escape(
-                  label(item.from) + " → " + label(item.to) + " · " + item.type,
+                  label(item.from) +
+                    " → " +
+                    label(item.to) +
+                    " · " +
+                    relations[item.type],
                 ) +
                 "<br>" +
                 escape(item.reason) +
@@ -679,6 +640,25 @@ function demoPanel() {
   );
 }
 async function handle(action, key) {
+  if (action === "center") {
+    center = key;
+    render();
+    return;
+  }
+  if (action === "page" && key === "1") center = selected;
+  if (action === "studio") {
+    sessionStorage.wikiTarget = JSON.stringify({
+      space,
+      source: key.startsWith("s-") ? key : undefined,
+      focus: key.startsWith("n-") ? key : undefined,
+    });
+    if (watching) {
+      const opened = window.open("/studio.html", "_blank");
+      sessionStorage.removeItem("wikiTarget");
+      if (!opened) notice("请允许打开新标签页，或停止同步再进入");
+    } else location.assign("/studio.html");
+    return;
+  }
   if (action === "demo") {
     stopWatch();
     space = "演示 · " + crypto.randomUUID().slice(0, 8);
@@ -738,13 +718,25 @@ async function handle(action, key) {
     get("#title").focus();
   }
   if (action === "watch") return watch();
+  if (action === "autoBranch" && watching) {
+    if (
+      !watching.branch &&
+      !confirm(
+        "仅在本次文件夹连接中，将新笔记里独立的暂定分类和知识点自动写入。涉及既有节点、工作决策、推断或冲突的提案仍需审阅。已授权的模型也可能归类错误，可用历史版本恢复。继续？",
+      )
+    )
+      return;
+    watching.branch = !watching.branch;
+    render();
+    return;
+  }
   if (action === "automation" && watching) {
     if (
       !watching.auto &&
       !confirm(
         "仅本次连接启用。之后新增或修改的笔记全文和同库相关证据会自动交给 " +
           data.ai +
-          " 处理，可能发送到外部并消耗额度。每轮最多 6 篇，结果仅生成待审阅提案。停止后已发出的请求无法撤回。确认授权？",
+          " 处理，可能发送到外部并消耗额度。每轮最多 6 篇，开启新分支自动写入时，符合条件的全新分类和知识点会自动落库。停止后已发出的请求无法撤回。确认授权？",
       )
     )
       return;
@@ -799,6 +791,7 @@ async function handle(action, key) {
         " · " +
         escape(item.created) +
         "</p>" +
+        button("studio", "协同阅读", source, "primary") +
         (data.ai ? button("extract", data.ai + " 提取", source) : "") +
         "<pre>" +
         item.body
@@ -972,8 +965,21 @@ async function handle(action, key) {
     popup(
       action === "edit" ? "调整分类" : "添加关联",
       (action === "edit"
-        ? '<input id="rename" value="' + escape(item.title) + '">'
-        : '<input id="why" placeholder="关联理由">') +
+        ? '<input id="rename" value="' +
+          escape(item.title) +
+          '"><input id="aliases" placeholder="别名，用逗号分隔" value="' +
+          escape(item.aliases.join("，")) +
+          '"><label><input type="checkbox" id="locked" ' +
+          (item.locked ? "checked" : "") +
+          ">固定这条路径</label>"
+        : '<select id="linkType">' +
+          Object.entries(relations)
+            .map(
+              ([type, name]) =>
+                '<option value="' + type + '">' + name + "</option>",
+            )
+            .join("") +
+          '</select><input id="why" placeholder="关联理由和依据">') +
         '<select id="target">' +
         (action === "edit" ? '<option value="">顶层</option>' : "") +
         options(data.state.nodes.filter((entry) => entry !== item)) +
@@ -998,14 +1004,40 @@ async function handle(action, key) {
     const plan = draft("手动调整 · " + item.title);
     if (action === "move") {
       plan.edits = [
-        { id: key, title: get("#rename").value, provisional: false },
+        {
+          id: key,
+          title: get("#rename").value,
+          aliases: get("#aliases")
+            .value.split(/[，,]/)
+            .map((alias) => alias.trim())
+            .filter(Boolean),
+          locked: get("#locked").checked,
+          provisional: false,
+        },
       ];
       plan.moves = [{ id: key, from: item.parent, to, evidence }];
     }
-    if (action === "link")
+    if (action === "link") {
+      const reason = get("#why").value.trim().replace(/\s+/g, " "),
+        type = get("#linkType").value;
+      if (!to || !reason) throw Error("请选择目标并说明理由");
+      const quote =
+        title(key) + " " + relations[type] + " " + title(to) + " · " + reason;
+      const saved = await api("note", {
+        title: "关联说明 · " + title(key),
+        body: quote,
+      });
+      plan.batch = [saved.id];
       plan.links = [
-        { from: key, to, type: "related", reason: get("#why").value, evidence },
+        {
+          from: key,
+          to,
+          type,
+          reason,
+          evidence: { source: saved.id, line: 1, quote },
+        },
       ];
+    }
     if (action === "merge") {
       plan.merges = [{ from: key, to }];
       plan.reason = "合并 " + item.title + " → " + title(to);
@@ -1058,26 +1090,55 @@ async function handle(action, key) {
     const title = value("title"),
       kind = value("kind"),
       parent = value("parent") || null;
-    const body = value("body").replace(/\s+/g, " ");
+    const body = [
+      value("body"),
+      ...(kind === "requirement"
+        ? [
+            ["目标", "goal"],
+            ["成功标准", "success"],
+            ["约束", "limits"],
+          ].map(([label, id]) => (value(id) ? label + " · " + value(id) : ""))
+        : []),
+    ]
+      .filter(Boolean)
+      .join("　")
+      .replace(/\s+/g, " ");
     if (!title || !body) throw Error("请填写标题和正文");
     const decision =
       kind === "decision"
         ? {
             constraints: body,
             choice: value("choice"),
-            alternatives: value("option")
-              ? [
-                  {
-                    option: value("option"),
-                    reason: value("reason") || undefined,
-                  },
-                ]
-              : [],
+            alternatives: [
+              ...(value("option")
+                ? [
+                    {
+                      option: value("option"),
+                      reason: value("reason").replace(/\s+/g, " ") || undefined,
+                    },
+                  ]
+                : []),
+              ...value("more")
+                .split(/\r?\n/)
+                .filter((line) => line.trim())
+                .map((line) => {
+                  const [option, ...parts] = line.split("|");
+                  return {
+                    option: option.trim(),
+                    reason:
+                      parts.join("|").trim().replace(/\s+/g, " ") || undefined,
+                  };
+                }),
+            ],
             expected: value("expected") || undefined,
             verify: value("verify") || undefined,
           }
         : undefined;
-    const quote = decision
+    const technology = value("technology"),
+      reason = value("technicalReason");
+    if (technology && !reason) throw Error("请说明关联技术的理由");
+    if (decision && !decision.choice) throw Error("请填写当时的选择");
+    const record = decision
       ? [
           body,
           decision.choice,
@@ -1091,6 +1152,10 @@ async function handle(action, key) {
           .filter(Boolean)
           .join(" · ")
       : body;
+    const quote = (
+      record +
+      (technology ? " · " + node(technology).title + " · " + reason : "")
+    ).replace(/\s+/g, " ");
     const source = await api("note", { body: quote, title });
     const evidence = { source: source.id, quote, line: 1 };
     const id = "n-" + crypto.randomUUID(),
@@ -1098,6 +1163,7 @@ async function handle(action, key) {
     await preview(
       await api("preview", {
         ...draft("记录 · " + title),
+        batch: [source.id],
         nodes: [{ id, title, parent, kind, date, decision, evidence }],
         claims: [
           {
@@ -1108,8 +1174,14 @@ async function handle(action, key) {
             evidence,
           },
         ],
-        links:
-          kind === "result" && node(parent)?.decision
+        links: [
+          ...(technology
+            ? [{ from: id, to: technology, type: "related", reason, evidence }]
+            : []),
+          ...(kind === "decision" && node(parent)?.kind === "requirement"
+            ? [{ from: id, to: parent, type: "solves", reason: body, evidence }]
+            : []),
+          ...(kind === "result" && node(parent)?.decision
             ? [
                 {
                   from: id,
@@ -1119,7 +1191,8 @@ async function handle(action, key) {
                   evidence,
                 },
               ]
-            : [],
+            : []),
+        ],
       }),
     );
   }
@@ -1131,6 +1204,15 @@ function report(error) {
   line.textContent = error.message;
   modal.prepend(line);
 }
+document.addEventListener("keydown", (event) => {
+  if (
+    event.target.matches("g[data-action=center]") &&
+    ["Enter", " "].includes(event.key)
+  ) {
+    event.preventDefault();
+    handle("center", event.target.dataset.key);
+  }
+});
 document.addEventListener("click", (event) => {
   const target = event.target.closest("[data-action]");
   if (target) handle(target.dataset.action, target.dataset.key).catch(report);
@@ -1158,7 +1240,7 @@ async function watch() {
   space = name;
   selected = "";
   page = 0;
-  const session = { files: new Map(), auto: false };
+  const session = { files: new Map(), auto: false, branch: false };
   watching = session;
   async function scan(handle, prefix = "") {
     for await (const [name, entry] of handle.entries()) {
@@ -1185,7 +1267,8 @@ async function watch() {
   async function tick() {
     try {
       session.added = [];
-      const authorizedAtStart = session.auto;
+      const authorizedAtStart = session.auto,
+        branchAtStart = session.branch;
       await scan(folder);
       if (session !== watching) return;
       syncStatus =
@@ -1199,9 +1282,23 @@ async function watch() {
           const auto = Boolean(authorizedAtStart && session.auto);
           if (auto && get("#syncStatus"))
             get("#syncStatus").textContent = "已发现变更，正在等待模型提案…";
-          const draft = await api(auto ? "grow" : "local", session.added, auto);
+          const branch = branchAtStart && session.branch;
+          const draft = await api(
+            branch
+              ? auto
+                ? "autoGrow"
+                : "autoLocal"
+              : auto
+                ? "grow"
+                : "local",
+            session.added,
+            auto,
+          );
           if (session !== watching) return;
-          if (draft.plan)
+          if (draft.revision)
+            syncStatus += " · 新分支已自动保存到版本 " + draft.revision;
+          else if (draft.manual) syncStatus += " · 待审阅，" + draft.manual;
+          else if (draft.plan)
             syncStatus += auto ? " · 已生成模型提案" : " · 已生成本地提案";
         } catch (error) {
           if (session !== watching) return;
@@ -1252,8 +1349,10 @@ get("#space").onchange = (event) => {
   load().catch(report);
 };
 document.onchange = (event) => {
-  if (event.target.id === "kind")
+  if (event.target.id === "kind") {
     get("#decision").hidden = event.target.value !== "decision";
+    get("#requirement").hidden = event.target.value !== "requirement";
+  }
 };
 get("#files").onchange = async (event) => {
   try {

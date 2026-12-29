@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { growNewBranch } from "../src/automation.ts";
 import { Wiki } from "../src/store.ts";
 import { pathOf, replaced } from "../src/model.ts";
 import { queue, collect } from "../src/vault.ts";
@@ -21,6 +22,80 @@ function fixture(context: TestContext) {
     collect(wiki, [{ path, body }]).ids[0];
   return { wiki, add };
 }
+test("explicit auto-write only accepts isolated new branches and leaves updates for review", async (context) => {
+  const { wiki, add } = fixture(context);
+  const source = add(
+    "Agent = LLM + Harness\nHarness 包含 Prompt、Tool、Skill 和 Eval。",
+  );
+  const created = await growNewBranch(wiki, [source]);
+  assert.ok("revision" in created);
+  const state = wiki.current().state;
+  const leaf = state.nodes.find((item) => item.title === "Eval")!;
+  assert.equal(pathOf(state, leaf.id), "Agent → Harness → Eval");
+  const repeat = await growNewBranch(wiki, [source]);
+  assert.ok("message" in repeat);
+  const update = add(
+    "# Eval\n方法：检查响应结构。\n局限：无法判断回答是否有帮助。\n待验证：人工复核是否有用？",
+  );
+  const review = await growNewBranch(wiki, [update]);
+  assert.ok("manual" in review);
+  assert.deepEqual(
+    review.plan.claims.map((item) => item.facet),
+    ["方法", "局限", "待验证"],
+  );
+  assert.equal(wiki.current().base, 1);
+  wiki.decide(review.token);
+  const second = add("Eval 包含模型评判。");
+  const branch = await growNewBranch(wiki, [second]);
+  assert.ok("manual" in branch);
+  assert.equal(wiki.current().base, 2);
+});
+test("auto model cannot overwrite decisions or convert suggestions into personal opinions", async (context) => {
+  const { wiki, add } = fixture(context);
+  const id = add("选择本机存储。");
+  const model: Model = async (input) =>
+    input.task === "discover"
+      ? { terms: ["存储"] }
+      : {
+          reason: "选择",
+          nodes: [
+            {
+              id: "n-choice",
+              kind: "decision",
+              parent: null,
+              title: "存储位置",
+              ref: "S1L1",
+              decision: {
+                constraints: "单机",
+                choice: "本机存储",
+                alternatives: [],
+              },
+            },
+          ],
+        };
+  const result = await growNewBranch(wiki, [id], model);
+  assert.ok("manual" in result);
+  assert.equal(wiki.current().base, 0);
+  await assert.rejects(
+    planSources(wiki, [id], async (input) =>
+      input.task === "discover"
+        ? { terms: ["存储"] }
+        : {
+            reason: "猜测",
+            claims: [
+              {
+                node: "n-choice",
+                kind: "judgment",
+                facet: "个人理解",
+                text: "应当本机存储",
+                ref: "S1L1",
+              },
+            ],
+          },
+    ),
+    /个人理解/,
+  );
+});
 test("no headings: discover a short path, insert a module, reject then apply and restore", (context) => {
   const { wiki, add } = fixture(context);
   const first = add("相机使用间隔拍摄。");

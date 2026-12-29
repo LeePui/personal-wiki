@@ -94,6 +94,12 @@ small {
 aside small {
   margin: 0 10px 10px;
 }
+aside a {
+  color: var(--accent);
+  margin: 14px 10px 0;
+  text-decoration: none;
+  font-size: 14px;
+}
 main {
   min-width: 0;
 }
@@ -224,29 +230,6 @@ details {
 summary {
   cursor: pointer;
   color: var(--accent);
-}
-.graph {
-  width: 100%;
-  background: #f6f9f8;
-  border-radius: 12px;
-}
-.graph g {
-  cursor: pointer;
-}
-.graph g:hover circle {
-  fill: #db9263;
-}
-.graph text {
-  font-size: 13px;
-  fill: #203c36;
-}
-.graph line {
-  stroke: #99b3af;
-  stroke-width: 1.5;
-}
-.graph .semantic {
-  stroke: #c77745;
-  stroke-dasharray: 6 3;
 }
 .citation {
   color: #296a58;

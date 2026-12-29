@@ -68,6 +68,10 @@ export function localPlan(wiki: Wiki, sources: string[]) {
     if (child.locked || (!explicit && (!nodes.includes(child) || child.parent)))
       return;
     if (nodes.includes(child)) {
+      if (child.parent && child.parent !== parent.id) {
+        warnings.add(child.title + " 有多个候选父级，保留原路径并补充关系");
+        return;
+      }
       child.parent = parent.id;
       return;
     }
@@ -104,7 +108,11 @@ export function localPlan(wiki: Wiki, sources: string[]) {
       reason: evidence.quote,
     });
   }
-  function record(node: Entry, evidence: Evidence) {
+  function record(
+    node: Entry,
+    evidence: Evidence,
+    facet?: Plan["claims"][number]["facet"],
+  ) {
     const key = [node.id, evidence.source, evidence.line].join(":");
     if (recorded.has(key)) return;
     recorded.add(key);
@@ -121,7 +129,8 @@ export function localPlan(wiki: Wiki, sources: string[]) {
     );
     claims.push({
       node: node.id,
-      kind: prior ? "conflict" : "excerpt",
+      kind: prior ? "conflict" : facet === "待验证" ? "pending" : "excerpt",
+      facet,
       text: evidence.quote,
       evidence,
       ...(prior
@@ -167,9 +176,26 @@ export function localPlan(wiki: Wiki, sources: string[]) {
         continue;
       }
       const current = stack.at(-1)?.node;
-      if (current) record(current, evidence);
+      const field = line
+        .trim()
+        .match(
+          /^(?:[-*+]\s*)?(定义|动机|原理|方法|优势|适用场景|局限|实践|待验证)[：:]\s*(.+)$/,
+        );
+      if (current)
+        record(
+          current,
+          evidence,
+          field?.[1] as Plan["claims"][number]["facet"],
+        );
+      if (field) continue;
       for (const sentence of line.split(/[。；;！!]/)) {
-        const segment = label(sentence);
+        const input = label(sentence);
+        const equation = input.match(
+          /^([\p{L}][\p{L}\d _-]*)\s*[=＝]\s*([\p{L}][\p{L}\d _-]*(?:\s*[+＋]\s*[\p{L}][\p{L}\d _-]*)+)$/u,
+        );
+        const segment = equation
+          ? equation[1] + "包含" + equation[2].replace(/[+＋]/g, "、")
+          : input;
         if (!segment || /[?？]/.test(segment)) continue;
         const match = segment.match(
           /^(.+?)(下设|包括|包含|由|均属于|都属于|属于|均归入|都归入|归入|使用|采用|依赖|支持|不支持|未支持)(.+)$/,
@@ -181,7 +207,7 @@ export function localPlan(wiki: Wiki, sources: string[]) {
         const main = label(reverse ? right : left);
         const parts = (reverse ? left : right)
           .replace(/组成$/, "")
-          .split(/、|以及|和|与/)
+          .split(/、|,|，|以及|和|与/)
           .map(label);
         if (!valid(main) || !parts.every(valid)) continue;
         const structure = reverse || /下设|包括|包含|由/.test(verb);
@@ -191,12 +217,16 @@ export function localPlan(wiki: Wiki, sources: string[]) {
           structure ? "category" : "topic",
         );
         if (current) place(parent, current, evidence, false);
-        record(parent, evidence);
+        record(
+          parent,
+          evidence,
+          structure ? "原理" : verb.endsWith("支持") ? undefined : "方法",
+        );
         if (verb.endsWith("支持")) continue;
         for (const name of parts) {
           const child = identify(name, evidence);
           place(child, parent, evidence, structure);
-          record(child, evidence);
+          record(child, evidence, structure ? "原理" : "实践");
           if (structure) relate(child, parent, "part_of", evidence);
           else relate(parent, child, "uses", evidence);
         }
